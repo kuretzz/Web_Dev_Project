@@ -35,6 +35,7 @@ export default function App() {
   // Produce state
   const [items, setItems] = useState([])
   const [search, setSearch] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('All')
   const [loadingProduce, setLoadingProduce] = useState(true)
   const [produceError, setProduceError] = useState('')
   const [produceForm, setProduceForm] = useState(emptyProduceForm)
@@ -42,7 +43,7 @@ export default function App() {
   const [produceFeedback, setProduceFeedback] = useState('')
 
   // Cart / Checkout state
-  const [cart, setCart] = useState([]) // [{ produce, quantity }]
+  const [cart, setCart] = useState([])
   const [checkoutForm, setCheckoutForm] = useState(emptyCheckoutForm)
   const [placingOrder, setPlacingOrder] = useState(false)
   const [orderFeedback, setOrderFeedback] = useState('')
@@ -97,16 +98,27 @@ export default function App() {
     fetchSummary()
   }, [])
 
+  const categories = useMemo(() => {
+    const unique = Array.from(
+      new Set(items.map((item) => item.category).filter((c) => c && c.trim() !== ''))
+    )
+    return ['All', ...unique]
+  }, [items])
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return items
     return items.filter((item) => {
+      const matchesCategory =
+        selectedCategory === 'All' || item.category === selectedCategory
+      if (!matchesCategory) return false
+      if (!q) return true
+
       const name = String(item.name || '').toLowerCase()
       const category = String(item.category || '').toLowerCase()
       const farm = String(item.farm_or_coop || '').toLowerCase()
       return name.includes(q) || category.includes(q) || farm.includes(q)
     })
-  }, [items, search])
+  }, [items, search, selectedCategory])
 
   // Produce form handlers
   const handleProduceChange = (e) => {
@@ -412,7 +424,7 @@ export default function App() {
                 </div>
               </form>
 
-              {/* Search & Catalog */}
+              {/* Search, Category Pills & Catalog */}
               <div className="space-y-4">
                 <input
                   type="text"
@@ -421,6 +433,25 @@ export default function App() {
                   placeholder="Search produce, farm, or category..."
                   className="w-full px-3.5 py-2 text-sm bg-white border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
+
+                {categories.length > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`px-3 py-1 text-xs font-medium rounded-full border transition ${
+                          selectedCategory === cat
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {loadingProduce && (
                   <p className="text-sm text-stone-500">Loading produce catalog...</p>
@@ -436,75 +467,96 @@ export default function App() {
                         No matching produce items found.
                       </div>
                     ) : (
-                      filteredItems.map((item) => (
-                        <div
-                          key={item.id}
-                          className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm flex flex-col justify-between"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                {item.category}
-                              </span>
-                              <span className="text-xs text-stone-500">
-                                MOQ: {item.min_order_qty} {item.unit || 'kg'}
-                              </span>
-                            </div>
+                      filteredItems.map((item) => {
+                        const numericStock = Number(item.stock ?? 0)
+                        const isOutOfStock = numericStock <= 0
+                        const isLowStock = numericStock > 0 && numericStock <= 10
 
-                            <h3 className="text-lg font-semibold text-stone-900 mt-2">{item.name}</h3>
-                            {item.farm_or_coop && (
-                              <p className="text-xs text-stone-500">{item.farm_or_coop}</p>
-                            )}
-
-                            <p className="text-base font-bold text-emerald-700 mt-2">
-                              ₱{Number(item.price || 0).toFixed(2)}{' '}
-                              <span className="text-xs font-normal text-stone-500">
-                                / {item.unit || 'kg'}
-                              </span>
-                            </p>
-
-                            {item.description && (
-                              <p className="text-xs text-stone-600 mt-2">{item.description}</p>
-                            )}
-                          </div>
-
-                          <div className="mt-4 pt-3 border-t border-stone-100 space-y-3">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="text-stone-600">
-                                Stock:{' '}
-                                <strong className="text-stone-800">
-                                  {item.stock} {item.unit || 'kg'}
-                                </strong>
-                              </span>
-                              <div className="flex items-center gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditProduce(item)}
-                                  className="font-medium text-emerald-700 hover:text-emerald-900 underline"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteProduce(item)}
-                                  className="font-medium text-red-600 hover:text-red-800 underline"
-                                >
-                                  Delete
-                                </button>
+                        return (
+                          <div
+                            key={item.id}
+                            className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm flex flex-col justify-between"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  {item.category}
+                                </span>
+                                <span className="text-xs text-stone-500">
+                                  MOQ: {item.min_order_qty} {item.unit || 'kg'}
+                                </span>
                               </div>
+
+                              <h3 className="text-lg font-semibold text-stone-900 mt-2">
+                                {item.name}
+                              </h3>
+                              {item.farm_or_coop && (
+                                <p className="text-xs text-stone-500">{item.farm_or_coop}</p>
+                              )}
+
+                              <p className="text-base font-bold text-emerald-700 mt-2">
+                                ₱{Number(item.price || 0).toFixed(2)}{' '}
+                                <span className="text-xs font-normal text-stone-500">
+                                  / {item.unit || 'kg'}
+                                </span>
+                              </p>
+
+                              {item.description && (
+                                <p className="text-xs text-stone-600 mt-2">{item.description}</p>
+                              )}
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={Number(item.stock) <= 0}
-                              onClick={() => handleAddToCart(item)}
-                              className="w-full py-1.5 text-xs font-medium rounded-lg bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-40"
-                            >
-                              {Number(item.stock) > 0 ? 'Add to Order' : 'Out of Stock'}
-                            </button>
+                            <div className="mt-4 pt-3 border-t border-stone-100 space-y-3">
+                              <div className="flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-stone-600">
+                                    Stock:{' '}
+                                    <strong className="text-stone-800">
+                                      {numericStock} {item.unit || 'kg'}
+                                    </strong>
+                                  </span>
+                                  {isOutOfStock && (
+                                    <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 font-medium">
+                                      Out of stock
+                                    </span>
+                                  )}
+                                  {isLowStock && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                                      Low stock
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditProduce(item)}
+                                    className="font-medium text-emerald-700 hover:text-emerald-900 underline"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteProduce(item)}
+                                    className="font-medium text-red-600 hover:text-red-800 underline"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={isOutOfStock}
+                                onClick={() => handleAddToCart(item)}
+                                className="w-full py-1.5 text-xs font-medium rounded-lg bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-40"
+                              >
+                                {!isOutOfStock ? 'Add to Order' : 'Out of Stock'}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        )
+                      })
                     )}
                   </div>
                 )}
