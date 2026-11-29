@@ -9,6 +9,7 @@ const db = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
+  dateStrings: ['DATE', 'DATETIME', 'TIMESTAMP'],
 });
 
 module.exports = db;

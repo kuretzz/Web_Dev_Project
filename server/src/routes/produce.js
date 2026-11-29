@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const { requireAuth, requireRole } = require('../middleware/auth');
 
 // GET /api/produce (supports ?search= and ?category=)
 router.get('/', async (req, res) => {
@@ -30,8 +31,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/produce (Farmer add produce with price, unit, MOQ, stock)
-router.post('/', async (req, res) => {
+// POST /api/produce (Admin/Staff add produce with price, unit, MOQ, stock)
+router.post('/', requireAuth, requireRole('head_admin', 'staff_admin'), async (req, res) => {
   try {
     const {
       name,
@@ -93,8 +94,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT /api/produce/:id (Farmer update produce details, price, MOQ, stock)
-router.put('/:id', async (req, res) => {
+// PUT /api/produce/:id (Admin/Staff update produce details, price, MOQ, stock)
+router.put('/:id', requireAuth, requireRole('head_admin', 'staff_admin'), async (req, res) => {
   try {
     const { id } = req.params;
     const {
@@ -145,7 +146,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // DELETE /api/produce/:id
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAuth, requireRole('head_admin', 'staff_admin'), async (req, res) => {
   try {
     const { id } = req.params;
     const [existing] = await db.query('SELECT id FROM produce_items WHERE id = ?', [id]);

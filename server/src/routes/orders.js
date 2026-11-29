@@ -1,11 +1,22 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const { requireAuth, optionalAuth, requireRole } = require('../middleware/auth');
 
-// GET /api/orders (All orders with their line items)
-router.get('/', async (req, res) => {
+// GET /api/orders (Customers see their own orders; Head/Staff Admins see all orders)
+router.get('/', requireAuth, async (req, res) => {
   try {
-    const [orders] = await db.query('SELECT * FROM orders ORDER BY created_at DESC, id DESC');
+    let ordersSql = 'SELECT * FROM orders';
+    const params = [];
+
+    if (req.user.role === 'customer') {
+      ordersSql += ' WHERE user_id = ?';
+      params.push(req.user.id);
+    }
+
+    ordersSql += ' ORDER BY created_at DESC, id DESC';
+
+    const [orders] = await db.query(ordersSql, params);
     const [items] = await db.query('SELECT * FROM order_items');
 
     const itemsByOrder = items.reduce((acc, item) => {
@@ -26,8 +37,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/orders/summary (Sales & inventory waste-prevention report)
-router.get('/summary', async (req, res) => {
+// GET /api/orders/summary (Head/Staff Admin only: Sales & inventory waste-prevention report)
+router.get('/summary', requireAuth, requireRole('head_admin', 'staff_admin'), async (req, res) => {
   try {
     const [[salesStats]] = await db.query(`
       SELECT
@@ -75,7 +86,7 @@ router.get('/summary', async (req, res) => {
 });
 
 // POST /api/orders (Create order, enforce MOQ & stock, auto-deduct stock)
-router.post('/', async (req, res) => {
+router.post('/', optionalAuth, async (req, res) => {
   const connection = await db.getConnection();
   try {
     const {
@@ -159,14 +170,21 @@ router.post('/', async (req, res) => {
       );
     }
 
+    const userId = req.user ? req.user.id : null;
+    const normalizedFulfillment =
+      fulfillment_method === 'hub_pickup' || fulfillment_method === 'pickup'
+        ? 'hub_pickup'
+        : 'delivery';
+
     const [orderResult] = await connection.query(
       `INSERT INTO orders
-        (buyer_name, buyer_type, fulfillment_method, hub_or_address, total_amount, status)
-       VALUES (?, ?, ?, ?, ?, 'Pending')`,
+        (user_id, buyer_name, buyer_type, fulfillment_method, hub_or_address, total_amount, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'Pending')`,
       [
+        userId,
         buyer_name.trim(),
         buyer_type === 'bulk_buyer' ? 'bulk_buyer' : 'consumer',
-        fulfillment_method === 'hub_pickup' ? 'hub_pickup' : 'delivery',
+        normalizedFulfillment,
         hub_or_address.trim(),
         Number(totalAmount.toFixed(2)),
       ]
@@ -204,8 +222,85 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PATCH /api/orders/:id/status (Update order status)
-router.patch('/:id/status', async (req, res) => {
+// PATCH /api/orders/:id/cancel (Customer cancels own Pending order & restores stock)
+router.patch('/:id/cancel', requireAuth, async (req, res) => {
+  const connection = await db.getConnection();
+  try {
+    const { id } = req.params;
+
+    await connection.beginTransaction();
+
+    const [existingRows] = await connection.query(
+      'SELECT * FROM orders WHERE id = ? FOR UPDATE',
+      [id]
+    );
+
+    if (existingRows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const currentOrder = existingRows[0];
+
+    const isAdmin = req.user.role === 'head_admin' || req.user.role === 'staff_admin';
+    if (!isAdmin && Number(currentOrder.user_id) !== Number(req.user.id)) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: 'You can only cancel your own orders.',
+      });
+    }
+
+    if (currentOrder.status === 'Cancelled') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: 'This order is already cancelled.',
+      });
+    }
+
+    if (!isAdmin && currentOrder.status !== 'Pending') {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: 'Only Pending orders can be cancelled by the customer.',
+      });
+    }
+
+    const [orderItems] = await connection.query(
+      'SELECT produce_id, quantity FROM order_items WHERE order_id = ?',
+      [id]
+    );
+
+    for (const item of orderItems) {
+      await connection.query(
+        'UPDATE produce_items SET stock = stock + ? WHERE id = ?',
+        [Number(item.quantity), item.produce_id]
+      );
+    }
+
+    await connection.query("UPDATE orders SET status = 'Cancelled' WHERE id = ?", [id]);
+    await connection.commit();
+
+    const [[updated]] = await db.query('SELECT * FROM orders WHERE id = ?', [id]);
+
+    res.json({
+      success: true,
+      stockRestored: true,
+      data: updated,
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error('PATCH /api/orders/:id/cancel error:', error);
+    res.status(500).json({ success: false, message: 'Failed to cancel order' });
+  } finally {
+    connection.release();
+  }
+});
+
+// PATCH /api/orders/:id/status (Head/Staff Admin only: Update order status & restore stock on Cancelled)
+router.patch('/:id/status', requireAuth, requireRole('head_admin', 'staff_admin'), async (req, res) => {
+  const connection = await db.getConnection();
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -223,18 +318,52 @@ router.patch('/:id/status', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid order status' });
     }
 
-    const [existing] = await db.query('SELECT * FROM orders WHERE id = ?', [id]);
-    if (existing.length === 0) {
+    await connection.beginTransaction();
+
+    const [existingRows] = await connection.query(
+      'SELECT * FROM orders WHERE id = ? FOR UPDATE',
+      [id]
+    );
+    if (existingRows.length === 0) {
+      await connection.rollback();
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    await db.query('UPDATE orders SET status = ? WHERE id = ?', [status, id]);
+    const currentOrder = existingRows[0];
+    let stockRestored = false;
+
+    // Restore stock once when transitioning into 'Cancelled'
+    if (status === 'Cancelled' && currentOrder.status !== 'Cancelled') {
+      const [orderItems] = await connection.query(
+        'SELECT produce_id, quantity FROM order_items WHERE order_id = ?',
+        [id]
+      );
+
+      for (const item of orderItems) {
+        await connection.query(
+          'UPDATE produce_items SET stock = stock + ? WHERE id = ?',
+          [Number(item.quantity), item.produce_id]
+        );
+      }
+      stockRestored = true;
+    }
+
+    await connection.query('UPDATE orders SET status = ? WHERE id = ?', [status, id]);
+    await connection.commit();
+
     const [[updated]] = await db.query('SELECT * FROM orders WHERE id = ?', [id]);
 
-    res.json({ success: true, data: updated });
+    res.json({
+      success: true,
+      stockRestored,
+      data: updated,
+    });
   } catch (error) {
+    await connection.rollback();
     console.error('PATCH /api/orders/:id/status error:', error);
     res.status(500).json({ success: false, message: 'Failed to update order status' });
+  } finally {
+    connection.release();
   }
 });
 
