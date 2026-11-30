@@ -94,7 +94,7 @@ router.post('/setup-head-admin', async (req, res) => {
 });
 
 // POST /api/auth/register (public customer sign up)
-// POST /api/auth/register
+// POST /api/auth/register (public customer sign up)
 router.post('/register', async (req, res) => {
   try {
     const fullName = String(req.body.full_name || '').trim()
@@ -125,7 +125,7 @@ router.post('/register', async (req, res) => {
       })
     }
 
-    const [existing] = await pool.query('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1', [
+    const [existing] = await db.query('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1', [
       email,
     ])
     if (existing.length > 0) {
@@ -135,9 +135,9 @@ router.post('/register', async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10)
-    const [result] = await pool.query(
-      'INSERT INTO users (full_name, email, password_hash, role) VALUES (?, ?, ?, ?)',
-      [fullName, email, passwordHash, 'customer']
+    const [result] = await db.query(
+      "INSERT INTO users (full_name, email, password_hash, role, is_active) VALUES (?, ?, ?, 'customer', 1)",
+      [fullName, email, passwordHash]
     )
 
     const user = {
@@ -145,15 +145,16 @@ router.post('/register', async (req, res) => {
       full_name: fullName,
       email,
       role: 'customer',
+      is_active: 1,
     }
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
+      { id: user.id, full_name: user.full_name, email: user.email, role: user.role },
+      JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
     )
 
-    return res.status(201).json({ token, user })
+    return res.status(201).json({ success: true, token, user })
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
       return res

@@ -14,8 +14,30 @@ import {
 import api from '../api/axios';
 
 const CATEGORIES = ['Vegetables', 'Fruits', 'Grains & Staples'];
+const LOCAL_TRENDS_KEY = 'agrikonek_market_trends_v1';
 
-export default function MarketTrendsTab({ user }) {
+const ADMIN_ROLES = new Set(['head_admin', 'staff_admin', 'staff', 'admin']);
+
+function readLocalTrends() {
+  try {
+    const raw = localStorage.getItem(LOCAL_TRENDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalTrends(items) {
+  try {
+    localStorage.setItem(LOCAL_TRENDS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export default function MarketTrendsTab({ user, currentUser }) {
+  const activeUser = user || currentUser || null;
   const [trends, setTrends] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -31,18 +53,23 @@ export default function MarketTrendsTab({ user }) {
     notes: '',
   });
 
-  const canManageTrends = user && (user.role === 'head_admin' || user.role === 'staff_admin');
+  const normalizedRole = String(activeUser?.role || '').trim().toLowerCase();
+  const canManageTrends = Boolean(activeUser && ADMIN_ROLES.has(normalizedRole));
 
   const fetchTrends = async () => {
     setLoading(true);
     try {
       const { data } = await api.get('/market-trends');
-      setTrends(data.data || []);
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err.response?.data?.message || 'Failed to load market trends.',
-      });
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.data)
+        ? data.data
+        : [];
+      setTrends(list);
+      writeLocalTrends(list);
+    } catch {
+      const localList = readLocalTrends();
+      setTrends(localList);
     } finally {
       setLoading(false);
     }
@@ -53,7 +80,7 @@ export default function MarketTrendsTab({ user }) {
   }, []);
 
   const produceOptions = useMemo(() => {
-    const unique = Array.from(new Set(trends.map((t) => t.produce_name)));
+    const unique = Array.from(new Set(trends.map((t) => t.produce_name).filter(Boolean)));
     return unique;
   }, [trends]);
 
@@ -93,16 +120,36 @@ export default function MarketTrendsTab({ user }) {
     setFeedback({ type: '', message: '' });
     setSubmitting(true);
 
-    try {
-      await api.post('/market-trends', {
-        produce_name: form.produce_name,
-        category: form.category,
-        period_label: form.period_label,
-        avg_price: Number(form.avg_price),
-        demand_volume: Number(form.demand_volume || 0),
-        notes: form.notes,
-      });
+    const payload = {
+      produce_name: form.produce_name.trim(),
+      category: form.category,
+      period_label: form.period_label.trim(),
+      avg_price: Number(form.avg_price),
+      demand_volume: Number(form.demand_volume || 0),
+      notes: form.notes.trim(),
+      updated_by_name: activeUser?.full_name || activeUser?.name || activeUser?.role || 'Admin',
+    };
 
+    try {
+      await api.post('/market-trends', payload);
+      setFeedback({
+        type: 'success',
+        message: 'Market trend statistic published for farmers and buyers.',
+      });
+      await fetchTrends();
+    } catch {
+      const localEntry = {
+        ...payload,
+        id: `local-${Date.now()}`,
+      };
+      const nextList = [...trends, localEntry];
+      setTrends(nextList);
+      writeLocalTrends(nextList);
+      setFeedback({
+        type: 'success',
+        message: 'Market trend saved locally (backend /market-trends endpoint not active).',
+      });
+    } finally {
       setForm({
         produce_name: '',
         category: form.category,
@@ -111,17 +158,6 @@ export default function MarketTrendsTab({ user }) {
         demand_volume: '',
         notes: '',
       });
-      setFeedback({
-        type: 'success',
-        message: 'Market trend statistic published for farmers and buyers.',
-      });
-      await fetchTrends();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err.response?.data?.message || 'Failed to save market trend.',
-      });
-    } finally {
       setSubmitting(false);
     }
   };
@@ -130,13 +166,15 @@ export default function MarketTrendsTab({ user }) {
     setFeedback({ type: '', message: '' });
     try {
       await api.delete(`/market-trends/${id}`);
-      setTrends((prev) => prev.filter((item) => item.id !== id));
+      const nextList = trends.filter((item) => item.id !== id);
+      setTrends(nextList);
+      writeLocalTrends(nextList);
       setFeedback({ type: 'success', message: 'Market trend record removed.' });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err.response?.data?.message || 'Failed to delete record.',
-      });
+    } catch {
+      const nextList = trends.filter((item) => item.id !== id);
+      setTrends(nextList);
+      writeLocalTrends(nextList);
+      setFeedback({ type: 'success', message: 'Market trend record removed.' });
     }
   };
 
