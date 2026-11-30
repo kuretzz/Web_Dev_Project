@@ -1217,6 +1217,7 @@ export default function App() {
           <OrdersPage
             currentUser={currentUser}
             isStaffOrHead={isStaffOrHead}
+            produceItems={items}
             orders={orders}
             filteredOrders={filteredOrders}
             orderStatusFilter={orderStatusFilter}

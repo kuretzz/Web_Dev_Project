@@ -22,6 +22,41 @@ function getConvertedUnitPrice(basePrice, baseUnit, targetUnit) {
   return numericPrice
 }
 
+function ProduceThumb({ imageUrl, name }) {
+  const src = String(imageUrl || '').trim()
+  if (src) {
+    return (
+      <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#efe8dc] border border-[#dfd3c0] shrink-0">
+        <img
+          src={src}
+          alt={name || 'Produce'}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-[#f5ede0] via-[#faf6ef] to-[#e9dfd0] border border-dashed border-[#cbbba2] flex items-center justify-center shrink-0">
+      <svg
+        className="w-5 h-5 text-[#9a4a2a]/75"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="9" cy="9" r="1.5" />
+        <path d="M21 15l-4.5-4.5L6 21" />
+      </svg>
+    </div>
+  )
+}
+
 export default function CheckoutPage({
   currentUser,
   cart,
@@ -127,15 +162,18 @@ export default function CheckoutPage({
                           key={produce.id}
                           className="flex flex-wrap items-center justify-between gap-3 bg-[#fffdf9] border border-[#e5d8c5] rounded-xl p-3 text-xs"
                         >
-                          <div>
-                            <p className="font-semibold text-[#2b2118] text-sm">
-                              {produce.name}
-                            </p>
-                            <p className="text-[#6c5948]">
-                              ₱{convertedPrice.toFixed(2)} / {activeUnit} &bull; MOQ:{' '}
-                              {formatWeightDisplay(minQty)} {activeUnit} &bull; Stock:{' '}
-                              {formatWeightDisplay(maxStock)} {activeUnit}
-                            </p>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ProduceThumb imageUrl={produce.image_url} name={produce.name} />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#2b2118] text-sm truncate">
+                                {produce.name}
+                              </p>
+                              <p className="text-[#6c5948]">
+                                ₱{convertedPrice.toFixed(2)} / {activeUnit} &bull; MOQ:{' '}
+                                {formatWeightDisplay(minQty)} {activeUnit} &bull; Stock:{' '}
+                                {formatWeightDisplay(maxStock)} {activeUnit}
+                              </p>
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2">

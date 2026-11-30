@@ -3,6 +3,25 @@ const router = express.Router();
 const db = require('../config/db');
 const { requireAuth, optionalAuth, requireRole } = require('../middleware/auth');
 
+const LBS_PER_KG = 2.2046226218;
+const DELIVERY_FEE = 25;
+
+function normalizeUnit(unit) {
+  const raw = String(unit || 'kg').trim().toLowerCase();
+  if (raw === 'lb' || raw === 'lbs' || raw === 'pound' || raw === 'pounds') return 'lbs';
+  return 'kg';
+}
+
+function convertWeight(value, fromUnit, toUnit) {
+  const num = Number(value || 0);
+  const from = normalizeUnit(fromUnit);
+  const to = normalizeUnit(toUnit);
+  if (!Number.isFinite(num) || from === to) return num;
+  if (from === 'kg' && to === 'lbs') return num * LBS_PER_KG;
+  if (from === 'lbs' && to === 'kg') return num / LBS_PER_KG;
+  return num;
+}
+
 // GET /api/orders (Customers see their own orders; Head/Staff Admins see all orders)
 router.get('/', requireAuth, async (req, res) => {
   try {
@@ -17,7 +36,11 @@ router.get('/', requireAuth, async (req, res) => {
     ordersSql += ' ORDER BY created_at DESC, id DESC';
 
     const [orders] = await db.query(ordersSql, params);
-    const [items] = await db.query('SELECT * FROM order_items');
+    const [items] = await db.query(`
+      SELECT oi.*, pi.image_url
+      FROM order_items oi
+      LEFT JOIN produce_items pi ON pi.id = oi.produce_id
+    `);
 
     const itemsByOrder = items.reduce((acc, item) => {
       if (!acc[item.order_id]) acc[item.order_id] = [];
@@ -94,10 +117,13 @@ router.post('/', optionalAuth, async (req, res) => {
       buyer_type = 'consumer',
       fulfillment_method = 'delivery',
       hub_or_address,
+      delivery_address,
       items,
     } = req.body;
 
-    if (!buyer_name || !hub_or_address || !Array.isArray(items) || items.length === 0) {
+    const resolvedAddress = String(hub_or_address || delivery_address || '').trim();
+
+    if (!buyer_name || !resolvedAddress || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Buyer name, fulfillment address/hub, and at least one item are required',
@@ -106,14 +132,14 @@ router.post('/', optionalAuth, async (req, res) => {
 
     await connection.beginTransaction();
 
-    let totalAmount = 0;
+    let produceSubtotal = 0;
     const preparedItems = [];
 
     for (const entry of items) {
       const produceId = Number(entry.produce_id);
-      const qty = Number(entry.quantity);
+      const rawQty = Number(entry.quantity);
 
-      if (!produceId || !qty || qty <= 0) {
+      if (!produceId || !rawQty || rawQty <= 0) {
         await connection.rollback();
         return res.status(400).json({
           success: false,
@@ -135,38 +161,43 @@ router.post('/', optionalAuth, async (req, res) => {
       }
 
       const produce = rows[0];
+      const baseUnit = normalizeUnit(produce.unit);
+      const orderUnit = normalizeUnit(entry.unit || baseUnit);
 
-      if (qty < produce.min_order_qty) {
+      // Convert ordered quantity into the produce's base DB unit (kg or lbs) for accurate MOQ, stock, and pricing
+      const normalizedQty = Number(convertWeight(rawQty, orderUnit, baseUnit).toFixed(4));
+
+      if (normalizedQty + 0.0005 < Number(produce.min_order_qty)) {
         await connection.rollback();
         return res.status(400).json({
           success: false,
-          message: `Minimum order for "${produce.name}" is ${produce.min_order_qty} ${produce.unit}`,
+          message: `Minimum order for "${produce.name}" is ${produce.min_order_qty} ${baseUnit}`,
         });
       }
 
-      if (qty > produce.stock) {
+      if (normalizedQty - 0.0005 > Number(produce.stock)) {
         await connection.rollback();
         return res.status(400).json({
           success: false,
-          message: `Insufficient stock for "${produce.name}". Available: ${produce.stock} ${produce.unit}`,
+          message: `Insufficient stock for "${produce.name}". Available: ${produce.stock} ${baseUnit}`,
         });
       }
 
-      const unitPrice = Number(produce.price);
-      const subtotal = Number((unitPrice * qty).toFixed(2));
-      totalAmount += subtotal;
+      const baseUnitPrice = Number(produce.price);
+      const subtotal = Number((baseUnitPrice * normalizedQty).toFixed(2));
+      produceSubtotal += subtotal;
 
       preparedItems.push({
         produce_id: produce.id,
         produce_name: produce.name,
-        unit_price: unitPrice,
-        quantity: qty,
+        unit_price: baseUnitPrice,
+        quantity: normalizedQty,
         subtotal,
       });
 
       await connection.query(
-        'UPDATE produce_items SET stock = stock - ? WHERE id = ?',
-        [qty, produce.id]
+        'UPDATE produce_items SET stock = GREATEST(0, ROUND(stock - ?, 4)) WHERE id = ?',
+        [normalizedQty, produce.id]
       );
     }
 
@@ -176,17 +207,20 @@ router.post('/', optionalAuth, async (req, res) => {
         ? 'hub_pickup'
         : 'delivery';
 
+    const appliedDeliveryFee = normalizedFulfillment === 'delivery' ? DELIVERY_FEE : 0;
+    const totalAmount = Number((produceSubtotal + appliedDeliveryFee).toFixed(2));
+
     const [orderResult] = await connection.query(
       `INSERT INTO orders
         (user_id, buyer_name, buyer_type, fulfillment_method, hub_or_address, total_amount, status)
        VALUES (?, ?, ?, ?, ?, ?, 'Pending')`,
       [
         userId,
-        buyer_name.trim(),
+        String(buyer_name).trim(),
         buyer_type === 'bulk_buyer' ? 'bulk_buyer' : 'consumer',
         normalizedFulfillment,
-        hub_or_address.trim(),
-        Number(totalAmount.toFixed(2)),
+        resolvedAddress,
+        totalAmount,
       ]
     );
 
@@ -274,7 +308,7 @@ router.patch('/:id/cancel', requireAuth, async (req, res) => {
 
     for (const item of orderItems) {
       await connection.query(
-        'UPDATE produce_items SET stock = stock + ? WHERE id = ?',
+        'UPDATE produce_items SET stock = ROUND(stock + ?, 4) WHERE id = ?',
         [Number(item.quantity), item.produce_id]
       );
     }
@@ -341,7 +375,7 @@ router.patch('/:id/status', requireAuth, requireRole('head_admin', 'staff_admin'
 
       for (const item of orderItems) {
         await connection.query(
-          'UPDATE produce_items SET stock = stock + ? WHERE id = ?',
+          'UPDATE produce_items SET stock = ROUND(stock + ?, 4) WHERE id = ?',
           [Number(item.quantity), item.produce_id]
         );
       }
