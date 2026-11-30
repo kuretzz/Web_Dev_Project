@@ -36,6 +36,41 @@ function writeLocalTrends(items) {
   }
 }
 
+function formatPeriodDisplay(periodValue) {
+  const raw = String(periodValue || '').trim();
+  if (!raw) return '—';
+  // Match YYYY-MM-DD from <input type="date" />
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    const dateObj = new Date(year, month, day);
+    if (!Number.isNaN(dateObj.getTime())) {
+      return dateObj.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+  }
+  return raw;
+}
+
+function getPeriodTimestamp(periodValue) {
+  const raw = String(periodValue || '').trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (isoMatch) {
+    return new Date(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]) - 1,
+      Number(isoMatch[3])
+    ).getTime();
+  }
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 export default function MarketTrendsTab({ user, currentUser }) {
   const activeUser = user || currentUser || null;
   const [trends, setTrends] = useState([]);
@@ -85,19 +120,34 @@ export default function MarketTrendsTab({ user, currentUser }) {
   }, [trends]);
 
   const filteredTrends = useMemo(() => {
-    if (selectedProduce === 'ALL') return trends;
-    return trends.filter((t) => t.produce_name === selectedProduce);
+    const base =
+      selectedProduce === 'ALL'
+        ? trends
+        : trends.filter((t) => t.produce_name === selectedProduce);
+
+    // Sort chronologically when dates are present so the timeline stays ordered
+    return [...base].sort((a, b) => {
+      const ta = getPeriodTimestamp(a.period_label);
+      const tb = getPeriodTimestamp(b.period_label);
+      if (ta !== null && tb !== null) return ta - tb;
+      if (ta !== null) return 1;
+      if (tb !== null) return -1;
+      return 0;
+    });
   }, [trends, selectedProduce]);
 
   const chartData = useMemo(() => {
-    return filteredTrends.map((item) => ({
-      name:
-        selectedProduce === 'ALL'
-          ? `${item.period_label} (${item.produce_name})`
-          : item.period_label,
-      avgPrice: Number(item.avg_price),
-      demandVolume: Number(item.demand_volume),
-    }));
+    return filteredTrends.map((item) => {
+      const formattedDate = formatPeriodDisplay(item.period_label);
+      return {
+        name:
+          selectedProduce === 'ALL'
+            ? `${formattedDate} (${item.produce_name})`
+            : formattedDate,
+        avgPrice: Number(item.avg_price),
+        demandVolume: Number(item.demand_volume),
+      };
+    });
   }, [filteredTrends, selectedProduce]);
 
   const stats = useMemo(() => {
@@ -110,7 +160,7 @@ export default function MarketTrendsTab({ user, currentUser }) {
     return {
       trackedCount,
       latestPrice: latest ? Number(latest.avg_price) : 0,
-      latestPeriod: latest ? latest.period_label : '—',
+      latestPeriod: latest ? formatPeriodDisplay(latest.period_label) : '—',
       totalDemand,
     };
   }, [produceOptions, filteredTrends]);
@@ -241,7 +291,7 @@ export default function MarketTrendsTab({ user, currentUser }) {
           <p className="text-2xl font-bold text-emerald-700 mt-1">
             ₱{stats.latestPrice.toFixed(2)}
           </p>
-          <p className="text-xs text-stone-500 mt-1">Period: {stats.latestPeriod}</p>
+          <p className="text-xs text-stone-500 mt-1">Date: {stats.latestPeriod}</p>
         </div>
 
         <div className="rounded-2xl bg-white border border-stone-200 p-5 shadow-sm">
@@ -267,7 +317,7 @@ export default function MarketTrendsTab({ user, currentUser }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-2xl bg-white border border-stone-200 p-6 shadow-sm">
           <h3 className="text-base font-bold text-stone-900 mb-1">Average Farmgate / Market Price (₱)</h3>
-          <p className="text-xs text-stone-500 mb-4">Price movement across recorded periods</p>
+          <p className="text-xs text-stone-500 mb-4">Price movement across recorded dates</p>
           <div className="h-72 w-full">
             {chartData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-sm text-stone-400 border border-dashed border-stone-200 rounded-xl">
@@ -297,7 +347,7 @@ export default function MarketTrendsTab({ user, currentUser }) {
 
         <div className="rounded-2xl bg-white border border-stone-200 p-6 shadow-sm">
           <h3 className="text-base font-bold text-stone-900 mb-1">Buyer Demand Volume (kg)</h3>
-          <p className="text-xs text-stone-500 mb-4">Observed market absorption per period</p>
+          <p className="text-xs text-stone-500 mb-4">Observed market absorption per date</p>
           <div className="h-72 w-full">
             {chartData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-sm text-stone-400 border border-dashed border-stone-200 rounded-xl">
@@ -362,12 +412,12 @@ export default function MarketTrendsTab({ user, currentUser }) {
             </select>
 
             <input
-              type="text"
+              type="date"
               required
               value={form.period_label}
               onChange={(e) => setForm({ ...form, period_label: e.target.value })}
-              placeholder="Period (e.g., Nov W1, Oct 2026)"
-              className="rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              aria-label="Record date"
+              className="rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm bg-white text-stone-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
 
             <input
@@ -433,7 +483,9 @@ export default function MarketTrendsTab({ user, currentUser }) {
                     <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                       {item.category}
                     </span>
-                    <span className="text-xs font-medium text-stone-500">{item.period_label}</span>
+                    <span className="text-xs font-medium text-stone-500">
+                      {formatPeriodDisplay(item.period_label)}
+                    </span>
                   </div>
                   <h4 className="text-base font-bold text-stone-900">{item.produce_name}</h4>
                   <div className="mt-2 flex items-baseline justify-between">
@@ -450,7 +502,12 @@ export default function MarketTrendsTab({ user, currentUser }) {
                 </div>
 
                 <div className="pt-2 border-t border-stone-200/80 flex items-center justify-between text-[11px] text-stone-500">
-                  <span>Logged by {item.updated_by_name || 'Admin'}</span>
+                  {canManageTrends ? (
+                    <span>Logged by {item.updated_by_name || 'Admin'}</span>
+                  ) : (
+                    <span>Verified Market Record</span>
+                  )}
+
                   {canManageTrends && (
                     <button
                       type="button"
