@@ -1,7 +1,70 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
+const multer = require('multer');
 const router = express.Router();
 const db = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
+
+const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'produce');
+fs.mkdirSync(uploadDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+    const safeBase = path
+      .basename(file.originalname || 'produce', ext)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 40);
+    cb(null, `${Date.now()}-${safeBase}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype && file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed'));
+    }
+  },
+});
+
+// POST /api/produce/upload (Admin/Staff upload produce photo)
+router.post(
+  '/upload',
+  requireAuth,
+  requireRole('head_admin', 'staff_admin'),
+  (req, res) => {
+    upload.single('image')(req, res, (err) => {
+      if (err) {
+        return res.status(400).json({
+          success: false,
+          message: err.message || 'Image upload failed',
+        });
+      }
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: 'No image file provided',
+        });
+      }
+
+      const protocol = req.protocol;
+      const host = req.get('host');
+      const imageUrl = `${protocol}://${host}/uploads/produce/${req.file.filename}`;
+
+      return res.status(201).json({
+        success: true,
+        image_url: imageUrl,
+        data: { image_url: imageUrl },
+      });
+    });
+  }
+);
 
 // GET /api/produce (supports ?search= and ?category=)
 router.get('/', async (req, res) => {
