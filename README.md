@@ -24,5 +24,5 @@ Create `server/.env` with your MySQL credentials:
 PORT=5000
 DB_HOST=localhost
 DB_USER=root
-DB_PASSWORD=Adminstudent1805*
+DB_PASSWORD=your_mysql_password
 DB_NAME=agrikonek_db
