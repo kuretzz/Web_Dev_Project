@@ -67,47 +67,41 @@ export default function MarketplacePage({
 }) {
   return (
     <div className="space-y-6">
-      {/* Quick Metrics Row */}
-      <div
-        className={`grid grid-cols-1 gap-4 ${
-          isStaffOrHead ? 'sm:grid-cols-4' : 'sm:grid-cols-2'
-        }`}
-      >
-        <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
-          <p className="text-xs font-medium text-[#6c5948]">Listed Produce</p>
-          <p className="text-xl font-bold text-[#2b2118] mt-0.5">
-            {inventoryStats.totalItems} items
-          </p>
-          <p className="text-[11px] text-[#84705e] mt-0.5">
-            ~{inventoryStats.normalizedStockKg.toFixed(1)} kg total stock eq.
-          </p>
+      {/* Quick Metrics Row (Admin / Staff Exclusive) */}
+      {isStaffOrHead && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
+            <p className="text-xs font-medium text-[#6c5948]">Listed Produce</p>
+            <p className="text-xl font-bold text-[#2b2118] mt-0.5">
+              {inventoryStats.totalItems} items
+            </p>
+            <p className="text-[11px] text-[#84705e] mt-0.5">
+              ~{inventoryStats.normalizedStockKg.toFixed(1)} kg total stock eq.
+            </p>
+          </div>
+
+          <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
+            <p className="text-xs font-medium text-[#6c5948]">Low / Out of Stock (&le;10)</p>
+            <p className="text-xl font-bold text-[#9c5a20] mt-0.5">
+              {inventoryStats.lowOrOutCount} items
+            </p>
+          </div>
+
+          <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
+            <p className="text-xs font-medium text-[#6c5948]">Harvest Priority Queue</p>
+            <p className="text-xl font-bold text-[#9e3528] mt-0.5">
+              {inventoryStats.priorityQueueCount} items
+            </p>
+          </div>
+
+          <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
+            <p className="text-xs font-medium text-[#6c5948]">Estimated Inventory Value</p>
+            <p className="text-xl font-bold text-[#2e633b] mt-0.5">
+              ₱{inventoryStats.totalValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+            </p>
+          </div>
         </div>
-
-        <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
-          <p className="text-xs font-medium text-[#6c5948]">Low / Out of Stock (&le;10)</p>
-          <p className="text-xl font-bold text-[#9c5a20] mt-0.5">
-            {inventoryStats.lowOrOutCount} items
-          </p>
-        </div>
-
-        {isStaffOrHead && (
-          <>
-            <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
-              <p className="text-xs font-medium text-[#6c5948]">Harvest Priority Queue</p>
-              <p className="text-xl font-bold text-[#9e3528] mt-0.5">
-                {inventoryStats.priorityQueueCount} items
-              </p>
-            </div>
-
-            <div className="bg-[#fffdf9] border border-[#dfd2be] rounded-2xl p-4 shadow-sm">
-              <p className="text-xs font-medium text-[#6c5948]">Estimated Inventory Value</p>
-              <p className="text-xl font-bold text-[#2e633b] mt-0.5">
-                ₱{inventoryStats.totalValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-              </p>
-            </div>
-          </>
-        )}
-      </div>
+      )}
 
       {!checkingAuth && !currentUser && (
         <div className="bg-[#faecd6] border border-[#e3c393] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs sm:text-sm">
@@ -744,55 +738,22 @@ export default function MarketplacePage({
                             </strong>
                           </span>
                           {isOutOfStock && (
-                            <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-[#fae6e3] text-[#9e3528]">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#f8e3e0] text-[#9e3528] border border-[#e6b8b2]">
                               Out of Stock
                             </span>
                           )}
                           {isLowStock && (
-                            <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-[#faecd6] text-[#9c5a20]">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#faecd6] text-[#8c4b14] border border-[#e7c492]">
                               Low Stock
                             </span>
                           )}
                         </div>
+                        {inCart && (
+                          <span className="text-[11px] font-semibold text-[#2e633b]">
+                            In cart: {formatWeightDisplay(convertWeightValue(inCart.qty, item.unit, unitLabel))} {unitLabel}
+                          </span>
+                        )}
                       </div>
-
-                      <button
-                        type="button"
-                        disabled={isOutOfStock}
-                        onClick={() => onAddToCart(item)}
-                        className="w-full py-2 text-xs font-semibold rounded-xl bg-[#3a2417] text-[#fffaf2] hover:bg-[#26160d] disabled:bg-[#d5c9b8] disabled:text-[#7c6d5d] transition"
-                      >
-                        {isOutOfStock
-                          ? 'Out of Stock'
-                          : inCart
-                            ? `Add More (${formatWeightDisplay(
-                                convertWeightValue(
-                                  inCart.quantity,
-                                  inCart.selectedUnit || inCart.produce.unit,
-                                  unitLabel
-                                )
-                              )} ${unitLabel} in list)`
-                            : 'Add to Order'}
-                      </button>
-
-                      {isStaffOrHead && (
-                        <div className="flex items-center justify-end gap-3 pt-1 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => handleEditProduce(item)}
-                            className="font-medium text-[#8b3f23] hover:text-[#662b15]"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteProduce(item)}
-                            className="font-medium text-[#9e3528] hover:text-[#6e2118]"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
                     </div>
                   </div>
                 )
