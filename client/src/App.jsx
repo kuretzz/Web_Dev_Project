@@ -9,6 +9,7 @@ import {
   getStoredToken,
   placeOrder,
   setStoredToken,
+  cancelOrder,
   updateOrderStatus,
   updateProduce,
   uploadProducePhoto,
@@ -1009,16 +1010,16 @@ export default function App() {
   }
 
   async function handleCancelOrder(orderId) {
-    const confirmed = window.confirm('Cancel this pending order and restore produce stock?')
-    if (!confirmed) return
+  const confirmed = window.confirm('Cancel this pending order and restore produce stock?');
+  if (!confirmed) return;
 
-    try {
-      await updateOrderStatus(orderId, 'Cancelled')
-      await Promise.all([loadOrders(), loadProduce()])
-    } catch (err) {
-      alert(`Failed to cancel order: ${err.message}`)
-    }
+  try {
+    await cancelOrder(orderId);
+    await Promise.all([loadOrders(), loadProduce()]);
+  } catch (err) {
+    alert(`Failed to cancel order: ${err.message}`);
   }
+}
 
   function handleExportSummaryCsv() {
     const rows = [

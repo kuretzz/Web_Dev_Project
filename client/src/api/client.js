@@ -122,6 +122,12 @@ export async function uploadProducePhoto(file) {
   }
 }
 
+export async function cancelOrder(orderId) {
+  return apiRequest(`/api/orders/${orderId}/cancel`, {
+    method: 'PATCH',
+  });
+}
+
 export async function fetchOrders() {
   try {
     const res = await api.get('/orders')
