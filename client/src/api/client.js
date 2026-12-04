@@ -123,9 +123,12 @@ export async function uploadProducePhoto(file) {
 }
 
 export async function cancelOrder(orderId) {
-  return apiRequest(`/api/orders/${orderId}/cancel`, {
-    method: 'PATCH',
-  });
+  try {
+    const res = await api.patch(`/orders/${orderId}/cancel`)
+    return unwrapData(res)
+  } catch (err) {
+    throw formatApiError(err, 'Failed to cancel order')
+  }
 }
 
 export async function fetchOrders() {
