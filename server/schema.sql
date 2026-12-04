@@ -60,3 +60,33 @@ VALUES
   ('Sinandomeng Rice', 'Grains & Staples', 'Nueva Ecija Farmers Co-op', 'Milled long-grain white rice', 52.00, 'kg', 5, 400),
   ('Saging Saba', 'Fruits', 'Batangas Orchard Collective', 'Cooking bananas ideal for local markets', 45.00, 'kg', 3, 250),
   ('Kamatis (Native)', 'Vegetables', 'Cavite Valley Farms', 'Ripe native tomatoes', 65.00, 'kg', 2, 120);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(150) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('customer', 'farmer', 'staff_admin', 'head_admin') NOT NULL DEFAULT 'customer',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_created_by
+    FOREIGN KEY (created_by) REFERENCES users(id)
+    ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS market_trends (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  produce_name VARCHAR(120) NOT NULL,
+  category VARCHAR(80) NOT NULL DEFAULT 'Vegetables',
+  period_label VARCHAR(50) NOT NULL,
+  avg_price DECIMAL(10, 2) NOT NULL,
+  demand_volume DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  notes TEXT NULL,
+  updated_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_market_trends_updated_by
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+    ON DELETE SET NULL
+);
