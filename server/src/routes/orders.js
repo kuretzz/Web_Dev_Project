@@ -48,8 +48,24 @@ router.get('/', requireAuth, async (req, res) => {
       return acc;
     }, {});
 
+    // Assign per-customer chronological sequence numbers (1 = oldest order of that user)
+    // while keeping `order.id` as the global database primary key.
+    const customerSequenceByOrderId = new Map();
+    if (req.user.role === 'customer') {
+      const chronological = [...orders].sort((a, b) => {
+        const timeDiff = new Date(a.created_at) - new Date(b.created_at);
+        return timeDiff !== 0 ? timeDiff : Number(a.id) - Number(b.id);
+      });
+      chronological.forEach((ord, idx) => {
+        customerSequenceByOrderId.set(ord.id, idx + 1);
+      });
+    }
+
     const data = orders.map((order) => ({
       ...order,
+      ...(customerSequenceByOrderId.has(order.id)
+        ? { customer_order_number: customerSequenceByOrderId.get(order.id) }
+        : {}),
       items: itemsByOrder[order.id] || [],
     }));
 
