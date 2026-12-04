@@ -114,6 +114,10 @@ export default function OrdersPage({
       <div className="space-y-3">
         {filteredOrders.map((order) => {
           const isReceiptOpen = expandedReceiptId === order.id
+          const displayOrderNumber =
+            !isStaffOrHead && order.customer_order_number != null
+              ? order.customer_order_number
+              : order.id
           const itemsList = Array.isArray(order.items) ? order.items : []
           const firstItem = itemsList[0]
           const previewImage = firstItem ? resolveItemImage(firstItem) : ''
@@ -138,7 +142,7 @@ export default function OrdersPage({
                   <div className="space-y-1">
                     <div>
                       <span className="font-bold text-sm text-[#2b2118]">
-                        Order #{order.id}
+                        Order #{displayOrderNumber}
                       </span>
                       <span className="ml-2 text-[#6c5948]">
                         {order.buyer_name}
@@ -244,7 +248,7 @@ export default function OrdersPage({
                 <div className="mt-2 bg-[#fffdf9] border border-[#dfd2be] rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between border-b border-[#ede3d4] pb-1.5">
                     <span className="font-bold text-[#2b2118]">
-                      Receipt &mdash; Order #{order.id}
+                      Receipt &mdash; Order #{displayOrderNumber}
                     </span>
                     <span className="text-[#6c5948]">
                       {order.fulfillment_method === 'hub_pickup'
