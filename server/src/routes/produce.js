@@ -1,28 +1,18 @@
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
 const multer = require('multer');
+const { v2: cloudinary } = require('cloudinary');
 const router = express.Router();
 const db = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
-const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'produce');
-fs.mkdirSync(uploadDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const safeBase = path
-      .basename(file.originalname || 'produce', ext)
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 40);
-    cb(null, `${Date.now()}-${safeBase}${ext}`);
-  },
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype && file.mimetype.startsWith('image/')) {
@@ -33,35 +23,57 @@ const upload = multer({
   },
 });
 
+const uploadBufferToCloudinary = (fileBuffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'agrikonek/produce',
+        resource_type: 'image',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        return resolve(result);
+      }
+    );
+    stream.end(fileBuffer);
+  });
+
 // POST /api/produce/upload (Admin/Staff upload produce photo)
 router.post(
   '/upload',
   requireAuth,
   requireRole('head_admin', 'staff_admin'),
   (req, res) => {
-    upload.single('image')(req, res, (err) => {
+    upload.single('image')(req, res, async (err) => {
       if (err) {
         return res.status(400).json({
           success: false,
           message: err.message || 'Image upload failed',
         });
       }
-      if (!req.file) {
+      if (!req.file || !req.file.buffer) {
         return res.status(400).json({
           success: false,
           message: 'No image file provided',
         });
       }
 
-      const protocol = req.protocol;
-      const host = req.get('host');
-      const imageUrl = `${protocol}://${host}/uploads/produce/${req.file.filename}`;
+      try {
+        const uploaded = await uploadBufferToCloudinary(req.file.buffer);
+        const imageUrl = uploaded.secure_url;
 
-      return res.status(201).json({
-        success: true,
-        image_url: imageUrl,
-        data: { image_url: imageUrl },
-      });
+        return res.status(201).json({
+          success: true,
+          image_url: imageUrl,
+          data: { image_url: imageUrl },
+        });
+      } catch (uploadError) {
+        console.error('Cloudinary upload error:', uploadError);
+        return res.status(500).json({
+          success: false,
+          message: 'Failed to upload image to cloud storage',
+        });
+      }
     });
   }
 );
